@@ -6,9 +6,9 @@ A proof of concept built for a 30 Sundays operations case study. One self-contai
 
 ## The problem it attacks
 
-A staffing model for a honeymoon travel operator handling 2,000 bookings a month comes to 179 people end to end. 84 of them sit in a single activity: rebuilding itineraries when customers change their minds. At roughly 15,000 revision cycles a month and 55 minutes each, that is 13,750 hours — the largest thing in the operation by a wide margin.
+When a customer changes their mind about a trip, most of the consultant's time does not go on redrawing the plan. It goes on working out what the change broke: which hotel nights moved, which tours now sit on the wrong date, which bookings have fallen inside a supplier's cancellation window, and what the trip costs now.
 
-Most of those 55 minutes are not spent redrawing the plan. They go on working out what the change broke: which hotel nights moved, which tours now sit on the wrong date, which bookings have fallen inside a supplier's cancellation window, and what the trip costs now.
+That reconciliation is the slow part, and it is done by hand against a quote document, one component at a time.
 
 ## What it does
 
@@ -26,7 +26,7 @@ Two ways in. A **revision console**, where a consultant types or picks the chang
 
 The diff is derived rather than scripted. Each revision mutates a copy of the itinerary and a generic differ compares before against after, so the ledger falls out of the comparison instead of being written by hand. Any combination of revisions produces a correct ledger.
 
-It is loaded with two real quotes. Both reconcile exactly to their published totals.
+It is loaded with two quotes generated from the 30 Sundays app. Both reconcile exactly to their published totals.
 
 ## Honest limitations
 

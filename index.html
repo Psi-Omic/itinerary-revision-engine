@@ -225,28 +225,14 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-si
   <p class="note">GST recalculated at each quote's own effective rate from the original PDF. TCS at the flat 2% stated on the quote.</p></div>
 </section>
 
-<section>
-  <div class="eyebrow">What this is worth</div>
-  <div class="card pad lev">
-    <div>
-      <p style="margin:0 0 12px;font-size:14px">The staffing model puts Refine Itinerary at <b>13,750 hours a month</b> &mdash; 84 of the 127 Customisation heads, and the largest single activity in the operation. That is 15,000 revision cycles at 55 minutes each.</p>
-      <p style="margin:0 0 7px;font-size:13.5px;color:var(--muted)">Share of revisions this engine closes without a consultant rebuilding the plan:</p>
-      <input type="range" id="cov" min="0" max="100" value="60" step="5" aria-label="Share of revisions handled end to end">
-      <div class="row" style="justify-content:space-between;font-size:12.5px;color:var(--muted)"><span>0%</span><span class="num" id="covv" style="color:var(--plum);font-weight:600">60%</span><span>100%</span></div>
-      <p class="note">Unhandled revisions stay at 55 minutes. Handled ones still take 5 minutes of review &mdash; the engine proposes, a person signs off.</p>
-    </div>
-    <div class="stats" id="lev" style="grid-template-columns:1fr 1fr;align-content:start"></div>
-  </div>
-</section>
-
 </div>
 <div id="quotedoc" hidden></div>
 
-<footer>Built against two 30 Sundays quotes dated 20 and 26 Nov 2026. Hours, headcount and the 163.8 productive-hours figure come from the staffing model submitted with this case study. The call transcript is written for the demo; everything else on this page is taken from the quotes or computed from them.</footer>
+<footer>Built against two 30 Sundays quotes generated from the app, dated 20 and 26 Nov 2026. The call transcript is written for the demo; everything else on this page is taken from the quotes or computed from them.</footer>
 </div>
 
 <script>
-const PRODUCTIVE=6*9*(52/12)*0.7, CYCLES=(2000/0.2)*1.5, MANUAL=55, REVIEW=5, THRESH=0.70;
+const THRESH=0.70;
 const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fd=s=>{const p=s.split('-');return M[+p[1]-1]+' '+(+p[2])};
 const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
@@ -436,7 +422,7 @@ function render(){
       return `<div class="${t}">${r[0]}</div><div class="num${t}" style="text-align:right">${inr(r[1])}</div>
       <div class="num${t}" style="text-align:right">${inr(r[2])}</div>
       <div class="num${t} ${d>0?'up':d<0?'down':''}" style="text-align:right">${Math.round(d)===0?'—':(d>0?'+':'−')+inr(Math.abs(d))}</div>`}).join('');
-  renderLog();lever();}
+  renderLog();}
 
 function renderLog(){
   let prev=totals(clone(DATA[key])),out='';
@@ -513,17 +499,6 @@ function showQuote(on){
   const q=$('#quotedoc');q.hidden=!on;q.innerHTML=on?quoteDoc():'';
   if(on){stop();q.scrollIntoView({block:'start',behavior:'smooth'});
     $('#back').addEventListener('click',()=>showQuote(false))}}
-
-function lever(){
-  const cov=+$('#cov').value/100;$('#covv').textContent=Math.round(cov*100)+'%';
-  const hB=CYCLES*MANUAL/60,hA=cov*CYCLES*REVIEW/60+(1-cov)*CYCLES*MANUAL/60,sv=hB-hA,hd=sv/PRODUCTIVE;
-  $('#lev').innerHTML=[
-    ['Hours released',Math.round(sv).toLocaleString('en-IN'),'of 13,750 a month'],
-    ['Headcount released',hd.toFixed(0),'of 179 modelled'],
-    ['Customisation becomes',(127-hd).toFixed(0),'was 127 people'],
-    ['Total team becomes',(179-hd).toFixed(0),'was 179 people']
-  ].map(a=>`<div class="stat"><div class="k">${a[0]}</div><div class="v num">${a[1]}</div><div class="n num">${a[2]}</div></div>`).join('')}
-
 function parse(t,k){const s=t.toLowerCase();
   const map={thailand:[
       [/krabi|\u0915\u094D\u0930\u093E\u092C\u0940/,'krabi'],
@@ -654,7 +629,6 @@ $('#go').addEventListener('click',()=>{const t=$('#req').value.trim(),m=parse(t,
   if(m){applied=[m];label=t;log=[{t:t,src:'Typed by consultant'}];$('#warn').hidden=true;compute();render()}
   else{$('#warn').textContent='Could not read that change. This prototype parses the revision patterns below; a production build would read it as free text.';$('#warn').hidden=false}});
 $('#req').addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()});
-$('#cov').addEventListener('input',lever);
 setMode('console');
 </script>
 </body>
