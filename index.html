@@ -141,6 +141,27 @@ input[type=range]{width:100%;accent-color:var(--teal)}
 .disc{margin-top:22px;background:color-mix(in srgb,var(--pink) 50%,transparent);border-radius:9px;padding:13px 15px;font-size:12.5px;color:var(--ink)}
 .disc b{font-family:var(--font-display)}
 .disc ul{margin:6px 0 0;padding-left:17px}
+
+@media print{
+  @page{size:A4;margin:14mm 12mm}
+  html,body{background:#fff!important;color:#2B2430!important}
+  header.band,.modebar,#m-console,#m-call,#working,#back,.noprint{display:none!important}
+  .wrap{max-width:none;padding:0!important}
+  #quotedoc{display:block!important}
+  .doc{border:none!important;border-radius:0;padding:0!important;max-width:none;margin:0;background:#fff!important}
+  .doc h2{font-size:20pt}
+  .doc h3{margin:14px 0 5px;color:#7A6E79!important}
+  .tblwrap{border:none!important;overflow:visible!important;background:#fff!important}
+  table{min-width:0!important;page-break-inside:auto}
+  tr{page-break-inside:avoid}
+  thead{display:table-header-group}
+  th{background:#EBD3E2!important;color:#3B1E3C!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  td{border-top:1px solid #E6D8CC!important}
+  .disc{background:#F6ECE0!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .up{color:#B5362B!important}.down{color:#17928E!important}
+  .brand .dot{background:#E8941A!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  footer{display:none!important}
+}
 footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 </style>
 </head>
@@ -148,7 +169,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-si
 <header class="band"><div class="wrap">
   <div class="brand"><span class="dot"></span>30 SUNDAYS &middot; OPERATIONS</div>
   <h1>Itinerary Revision Engine</h1>
-  <p class="sub">A customer's change is <b>captured</b> where it happens, <b>executed</b> against the live quote, and <b>settled</b> as a re-price plus the list of bookings it breaks. Loaded with two real 30 Sundays quotes sent to customer <b>7224****94</b>. Per-component costs are allocated across each quote's published Hotels and Activities totals; the quotes price only at category level.</p>
+  <p class="sub">A customer's change is <b>captured</b> where it happens, <b>executed</b> against the live quote, and <b>settled</b> as a re-price plus the list of bookings it breaks. Loaded with two 30 Sundays quotes downloaded from the app. Per-component costs are allocated across each quote's published Hotels and Activities totals; the quotes price only at category level.</p>
 </div></header>
 
 <div class="wrap">
@@ -175,7 +196,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-si
     <div class="card">
       <div class="callhead">
         <span class="live" id="dot"></span>
-        <span><b id="callstate">Ready</b> &middot; 7224****94 &middot; Thailand quote</span>
+        <span><b id="callstate">Ready</b> &middot; Thailand quote</span>
         <span class="num" id="clock">00:00</span>
         <span class="simtag">Simulated transcript</span>
       </div>
@@ -228,7 +249,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-si
 </div>
 <div id="quotedoc" hidden></div>
 
-<footer>Built against two 30 Sundays quotes generated from the app, dated 20 and 26 Nov 2026. The call transcript is written for the demo; everything else on this page is taken from the quotes or computed from them.</footer>
+<footer>Built against two 30 Sundays quotes downloaded from the app, dated 20 and 26 Nov 2026. The call transcript is written for the demo; everything else on this page is taken from the quotes or computed from them.</footer>
 </div>
 
 <script>
@@ -449,7 +470,7 @@ function quoteDoc(){
   return `<div class="doc">
     <div class="brand"><span class="dot"></span>30 SUNDAYS</div>
     <h2>Revised Quote</h2>
-    <p class="docmeta">Customer 7224****94 \u00B7 Revision R${log.length} \u00B7 issued ${today}
+    <p class="docmeta">Revision R${log.length} \u00B7 issued ${today}
       \u00B7 supersedes ${DATA[key].ref}</p>
 
     <h3>Traveller details</h3>
@@ -489,7 +510,8 @@ function quoteDoc(){
       <li>Visa and insurance are not included unless mentioned and will be charged additionally.</li>
       <li>Component pricing is allocated from the quote's published Hotels and Activities totals.</li></ul></div>
   </div>
-  <div class="row" style="justify-content:center;margin-top:18px">
+  <div class="row noprint" style="justify-content:center;margin-top:18px">
+    <button class="go" id="savepdf">Download as PDF</button>
     <button class="go ghostbtn" id="back">Back to working view</button></div>`;}
 
 function showQuote(on){
@@ -498,7 +520,12 @@ function showQuote(on){
   document.querySelector('.modebar').hidden=on;
   const q=$('#quotedoc');q.hidden=!on;q.innerHTML=on?quoteDoc():'';
   if(on){stop();q.scrollIntoView({block:'start',behavior:'smooth'});
-    $('#back').addEventListener('click',()=>showQuote(false))}}
+    $('#back').addEventListener('click',()=>showQuote(false));
+    const sp=$('#savepdf');
+    sp.addEventListener('click',()=>{
+      try{window.print()}catch(e){}
+      setTimeout(()=>{if(!document.hidden&&sp)sp.textContent='Download as PDF'},900);
+      sp.textContent='Opening print dialog\u2026';});}}
 function parse(t,k){const s=t.toLowerCase();
   const map={thailand:[
       [/krabi|\u0915\u094D\u0930\u093E\u092C\u0940/,'krabi'],
