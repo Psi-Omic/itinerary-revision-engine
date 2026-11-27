@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Itinerary Revision Engine</title>
+<meta name="description" content="Applies a customer's change to a live travel quote and works out which bookings it breaks.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* standalone reset: the hosted page supplies what the Claude viewer injected */
+html{-webkit-text-size-adjust:100%}
+img{max-width:100%}
+[hidden]{display:none!important}
+
+/* Two front doors (console, live call) feeding one engine and one shared result ledger */
+:root{
+  --cream:#FDF6EC; --surface:#FFFFFF; --plum:#3B1E3C; --ink:#2B2430; --muted:#7A6E79;
+  --pink:#EBD3E2; --pinkline:#DCBBCF; --teal:#17928E; --sun:#E8941A;
+  --line:#E6D8CC; --chip:#F6ECE0; --ghost:#9B8EA0;
+  --cancel:#B5362B; --reissue:#9A6412; --new:#17928E; --reprice:#6D4596;
+  --font-display:'Outfit',system-ui,sans-serif; --font-body:'Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --cream:#17101A; --surface:#211828; --plum:#F3E3EE; --ink:#EDE3EA; --muted:#A596A5;
+  --pink:#3A2440; --pinkline:#543658; --teal:#3FC8C0; --sun:#F2B457;
+  --line:#352840; --chip:#2A1F31; --ghost:#8B7C92;
+  --cancel:#F08478; --reissue:#E8B45E; --new:#3FC8C0; --reprice:#BB95E0;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --cream:#17101A; --surface:#211828; --plum:#F3E3EE; --ink:#EDE3EA; --muted:#A596A5;
+  --pink:#3A2440; --pinkline:#543658; --teal:#3FC8C0; --sun:#F2B457;
+  --line:#352840; --chip:#2A1F31; --ghost:#8B7C92;
+  --cancel:#F08478; --reissue:#E8B45E; --new:#3FC8C0; --reprice:#BB95E0;
+  color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--cream);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.55;margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 56px}
+h1,h2,h3{font-family:var(--font-display);color:var(--plum);text-wrap:balance;margin:0}
+.num{font-variant-numeric:tabular-nums}
+header.band{background:var(--pink);border-bottom:1px solid var(--pinkline)}
+header.band .wrap{padding-block:22px 20px}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--font-display);font-weight:700;color:var(--plum);font-size:14px;letter-spacing:.02em}
+.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--sun)}
+h1{font-size:clamp(25px,4.5vw,36px);font-weight:700;margin-top:6px;letter-spacing:-.015em}
+.sub{color:var(--muted);max-width:68ch;margin-top:7px;font-size:14.5px}
+.sub b{color:var(--plum);font-weight:600}
+section{margin-top:28px}
+.eyebrow{font-family:var(--font-display);font-size:11.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.pad{padding:17px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input[type=text]{font:inherit;color:inherit}
+.tab{background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:7px 15px;cursor:pointer;font-family:var(--font-display);font-weight:500;font-size:14px;color:var(--ink)}
+.tab[aria-pressed="true"]{background:var(--plum);border-color:var(--plum);color:var(--cream)}
+.modebar{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.mode{background:transparent;border:1px solid var(--line);border-bottom-width:3px;border-radius:9px;padding:9px 16px;cursor:pointer;font-family:var(--font-display);font-weight:600;font-size:14px;color:var(--muted)}
+.mode[aria-pressed="true"]{color:var(--plum);border-color:var(--line);border-bottom-color:var(--teal);background:var(--surface)}
+.chip{background:transparent;border:1px dashed var(--pinkline);border-radius:999px;padding:6px 13px;cursor:pointer;font-size:13.5px;color:var(--plum);text-align:left}
+.chip:hover{background:var(--chip);border-style:solid}
+input[type=text]{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px 13px}
+input[type=text]:focus-visible,.tab:focus-visible,.chip:focus-visible,.go:focus-visible,.mode:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.go{background:var(--teal);color:#fff;border:none;border-radius:9px;padding:10px 20px;font-family:var(--font-display);font-weight:600;cursor:pointer}
+.go.ghostbtn{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.warn{color:var(--cancel);font-size:13.5px}
+/* call */
+.callhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-size:13.5px}
+.live{width:8px;height:8px;border-radius:50%;background:var(--cancel)}
+.live.on{animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.live.on{animation:none}}
+.simtag{margin-left:auto;font-family:var(--font-display);font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border:1px dashed var(--line);border-radius:5px;padding:3px 8px}
+.transcript{padding:14px 16px;display:flex;flex-direction:column;gap:11px;min-height:270px}
+.ln{display:grid;grid-template-columns:76px 1fr;gap:12px;font-size:14px}
+.who{font-family:var(--font-display);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:3px}
+.ln.cust .who{color:var(--plum)}
+.ln.cust .txt{color:var(--ink)}
+.ln .txt{color:var(--muted)}
+.ln.partial .txt{color:var(--ghost);font-style:italic}
+.ln.live .who{color:var(--sun)}
+.sug{grid-column:2;margin-top:8px;border:1px dashed var(--teal);border-radius:10px;padding:11px 13px;background:color-mix(in srgb,var(--teal) 7%,transparent)}
+.sug .lbl{font-family:var(--font-display);font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--teal);margin-bottom:5px}
+.sug .gh{font-family:var(--font-display);font-size:15px;font-weight:500;color:var(--ghost)}
+.sug .keys{margin-top:9px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--muted)}
+kbd{font-family:var(--font-display);font-size:11px;font-weight:600;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:2px 7px;background:var(--chip);color:var(--ink)}
+.conf{font-family:var(--font-display);font-size:11px;font-weight:600;letter-spacing:.05em;padding:3px 8px;border-radius:5px;background:color-mix(in srgb,var(--teal) 14%,transparent);color:var(--teal)}
+.conf.low{background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}
+.resolved{grid-column:2;margin-top:7px;font-size:13px;color:var(--muted);border-left:2px solid var(--line);padding-left:11px}
+.resolved b{color:var(--teal)}
+.resolved.skip b{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 15px}
+.stat .k{font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-family:var(--font-display);font-weight:600}
+.stat .v{font-family:var(--font-display);font-size:26px;font-weight:700;color:var(--plum);line-height:1.15;margin-top:5px}
+.stat .n{font-size:12.5px;color:var(--muted);margin-top:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+.colhead{font-family:var(--font-display);font-weight:600;font-size:13px;color:var(--plum);background:var(--pink);border:1px solid var(--pinkline);border-bottom:none;border-radius:12px 12px 0 0;padding:9px 14px}
+.days{border:1px solid var(--line);border-radius:0 0 12px 12px;overflow:hidden;background:var(--surface)}
+.day{display:grid;grid-template-columns:52px 1fr;gap:12px;padding:11px 14px;border-top:1px solid var(--line);font-size:13.5px}
+.day:first-child{border-top:none}
+.day.ch{background:color-mix(in srgb,var(--pink) 45%,transparent)}
+.dn{font-family:var(--font-display);font-weight:600;color:var(--plum);font-size:12.5px}
+.dn span{display:block;color:var(--muted);font-weight:500;font-size:11.5px}
+.stay{font-family:var(--font-display);font-weight:600;color:var(--teal);font-size:12px;letter-spacing:.03em;text-transform:uppercase}
+.it{margin:3px 0 0;padding-left:15px}
+.it li{margin:2px 0}
+.it li.fresh{color:var(--teal)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:13.5px}
+th{background:var(--pink);color:var(--plum);font-family:var(--font-display);font-weight:600;text-align:left;padding:10px 13px;border-bottom:1px solid var(--pinkline);font-size:12.5px}
+td{padding:10px 13px;border-top:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:right}
+.tag{display:inline-block;font-family:var(--font-display);font-weight:600;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:5px;white-space:nowrap}
+.t-cancel{color:var(--cancel);background:color-mix(in srgb,var(--cancel) 13%,transparent)}
+.t-reissue{color:var(--reissue);background:color-mix(in srgb,var(--reissue) 15%,transparent)}
+.t-new{color:var(--new);background:color-mix(in srgb,var(--new) 13%,transparent)}
+.t-reprice{color:var(--reprice);background:color-mix(in srgb,var(--reprice) 14%,transparent)}
+.note{font-size:13px;color:var(--muted);margin-top:9px}
+.note b{color:var(--plum)}
+.pricegrid{display:grid;grid-template-columns:1fr auto auto auto;gap:0 14px;font-size:13.5px}
+.pricegrid div{padding:7px 0;border-top:1px solid var(--line)}
+.pricegrid .h{border-top:none;font-family:var(--font-display);font-weight:600;font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.pricegrid .tot{font-family:var(--font-display);font-weight:700;color:var(--plum);border-top:2px solid var(--pinkline)}
+.up{color:var(--cancel)}.down{color:var(--new)}
+input[type=range]{width:100%;accent-color:var(--teal)}
+.lev{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:700px){.lev{grid-template-columns:1fr}.ln{grid-template-columns:62px 1fr}}
+.log{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:24px 1fr auto;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:13.5px;align-items:baseline}
+.log li:first-child{border-top:none}
+.log .i{font-family:var(--font-display);font-weight:700;color:var(--teal);font-size:12px}
+.log .src{font-size:12px;color:var(--muted)}
+.log .amt{font-family:var(--font-display);font-weight:600;font-variant-numeric:tabular-nums;font-size:13px}
+.doc{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:clamp(18px,3vw,30px);max-width:780px;margin:0 auto}
+.doc h2{font-size:23px;margin-bottom:2px}
+.doc h3{font-family:var(--font-display);font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:24px 0 8px}
+.doc table{min-width:0;width:100%}
+.doc td,.doc th{font-size:13px;padding:8px 11px}
+.doc .lab{color:var(--muted);width:40%}
+.docmeta{color:var(--muted);font-size:13px;margin:4px 0 0}
+.disc{margin-top:22px;background:color-mix(in srgb,var(--pink) 50%,transparent);border-radius:9px;padding:13px 15px;font-size:12.5px;color:var(--ink)}
+.disc b{font-family:var(--font-display)}
+.disc ul{margin:6px 0 0;padding-left:17px}
+footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div class="brand"><span class="dot"></span>30 SUNDAYS &middot; OPERATIONS</div>
+  <h1>Itinerary Revision Engine</h1>
+  <p class="sub">A customer's change is <b>captured</b> where it happens, <b>executed</b> against the live quote, and <b>settled</b> as a re-price plus the list of bookings it breaks. Loaded with two real 30 Sundays quotes sent to customer <b>7224****94</b>. Per-component costs are allocated across each quote's published Hotels and Activities totals; the quotes price only at category level.</p>
+</div></header>
+
+<div class="wrap">
+
+<section>
+  <div class="modebar">
+    <button class="mode" data-mode="console" aria-pressed="true">Revision console</button>
+    <button class="mode" data-mode="call" aria-pressed="false">Live call assistant</button>
+  </div>
+
+  <div id="m-console">
+    <div class="card pad" style="display:grid;gap:14px">
+      <div class="row" id="tabs"></div>
+      <div class="row">
+        <input type="text" id="req" placeholder="Type the customer's change, or pick one below">
+        <button class="go" id="go">Apply revision</button>
+      </div>
+      <div class="row" id="presets"></div>
+      <div class="warn" id="warn" hidden></div>
+    </div>
+  </div>
+
+  <div id="m-call" hidden>
+    <div class="card">
+      <div class="callhead">
+        <span class="live" id="dot"></span>
+        <span><b id="callstate">Ready</b> &middot; 7224****94 &middot; Thailand quote</span>
+        <span class="num" id="clock">00:00</span>
+        <span class="simtag">Simulated transcript</span>
+      </div>
+      <div class="transcript" id="tr"></div>
+      <div class="row" style="padding:0 16px 15px">
+        <button class="go" id="mic" hidden>Speak to the engine</button>
+        <button class="go" id="play">Play demo call</button>
+        <button class="go ghostbtn" id="reset">Restart</button>
+        <span class="note" id="micnote" style="margin:0">Live speech needs Chrome or the Claude desktop app. The demo call below runs anywhere.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="working">
+<section>
+  <div class="eyebrow">Effect of this revision</div>
+  <div class="stats" id="stats"></div>
+</section>
+
+<section>
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <div class="eyebrow" style="margin:0">Change log</div>
+    <button class="go" id="final">Generate final quote</button>
+  </div>
+  <div class="card pad"><ul class="log" id="log"></ul></div>
+</section>
+
+<section>
+  <div class="two">
+    <div><div class="colhead" id="hA"></div><div class="days" id="before"></div></div>
+    <div><div class="colhead" id="hB"></div><div class="days" id="after"></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Downstream booking impact</div>
+  <div class="tblwrap"><table><thead><tr>
+    <th>Component</th><th>Action</th><th>Was</th><th>Now</th><th>Supplier</th><th>Cancel window</th><th class="r">Cost change</th>
+  </tr></thead><tbody id="ledger"></tbody></table></div>
+  <p class="note" id="lednote"></p>
+</section>
+
+<section>
+  <div class="eyebrow">Re-price</div>
+  <div class="card pad"><div class="pricegrid" id="price"></div>
+  <p class="note">GST recalculated at each quote's own effective rate from the original PDF. TCS at the flat 2% stated on the quote.</p></div>
+</section>
+
+<section>
+  <div class="eyebrow">What this is worth</div>
+  <div class="card pad lev">
+    <div>
+      <p style="margin:0 0 12px;font-size:14px">The staffing model puts Refine Itinerary at <b>13,750 hours a month</b> &mdash; 84 of the 127 Customisation heads, and the largest single activity in the operation. That is 15,000 revision cycles at 55 minutes each.</p>
+      <p style="margin:0 0 7px;font-size:13.5px;color:var(--muted)">Share of revisions this engine closes without a consultant rebuilding the plan:</p>
+      <input type="range" id="cov" min="0" max="100" value="60" step="5" aria-label="Share of revisions handled end to end">
+      <div class="row" style="justify-content:space-between;font-size:12.5px;color:var(--muted)"><span>0%</span><span class="num" id="covv" style="color:var(--plum);font-weight:600">60%</span><span>100%</span></div>
+      <p class="note">Unhandled revisions stay at 55 minutes. Handled ones still take 5 minutes of review &mdash; the engine proposes, a person signs off.</p>
+    </div>
+    <div class="stats" id="lev" style="grid-template-columns:1fr 1fr;align-content:start"></div>
+  </div>
+</section>
+
+</div>
+<div id="quotedoc" hidden></div>
+
+<footer>Built against two 30 Sundays quotes dated 20 and 26 Nov 2026. Hours, headcount and the 163.8 productive-hours figure come from the staffing model submitted with this case study. The call transcript is written for the demo; everything else on this page is taken from the quotes or computed from them.</footer>
+</div>
+
+<script>
+const PRODUCTIVE=6*9*(52/12)*0.7, CYCLES=(2000/0.2)*1.5, MANUAL=55, REVIEW=5, THRESH=0.70;
+const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fd=s=>{const p=s.split('-');return M[+p[1]-1]+' '+(+p[2])};
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const clone=o=>JSON.parse(JSON.stringify(o));
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+const DATA={
+thailand:{
+ label:'Thailand · 8D/7N', ref:'Quote 20 Nov 2026', gstRate:6011/152296,
+ hotels:[
+  {id:'h1',city:'Phuket',name:'Best Western Patong Beach',nights:3,in:'2026-11-23',rate:8200},
+  {id:'h2',city:'Krabi',name:'Red Ginger Chic Resort',nights:2,in:'2026-11-26',rate:9500},
+  {id:'h3',city:'Bangkok',name:'True Siam Rangnam Hotel',nights:2,in:'2026-11-28',rate:11042}],
+ days:[
+  {stay:'Phuket',date:'2026-11-23',items:['a1','a2']},
+  {stay:'Phuket',date:'2026-11-24',items:['a3']},
+  {stay:'Phuket',date:'2026-11-25',items:['a4']},
+  {stay:'Krabi',date:'2026-11-26',items:['a5','a6']},
+  {stay:'Krabi',date:'2026-11-27',items:['a7']},
+  {stay:'Bangkok',date:'2026-11-28',items:['a8','a9','a10']},
+  {stay:'Bangkok',date:'2026-11-29',items:['a11','a12']},
+  {stay:'Departure',date:'2026-11-30',items:['a13']}],
+ items:{
+  a1:{t:'Phuket airport to Phuket Hotel transfer | Private Transfer',c:2400,s:'Local DMC',w:'24 hrs'},
+  a2:{t:'Leisure at Phuket | Self Exploration',c:0,s:'—',w:'—'},
+  a3:{t:'Phuket City Tour (Chalong Temple, Karon View Point, Cashew Nut Factory) + Phuket Old Town with Tiger Kingdom (Medium tiger)',c:14800,s:'Local DMC',w:'48 hrs'},
+  a4:{t:'Phi Phi Island Tour with Lunch by Speed Boat (Shared, incl. National Park Fee)',c:11200,s:'Shared-seat operator',w:'72 hrs'},
+  a5:{t:'Ferry from Krabi to Phuket + SIC Land Transfers',c:6400,s:'Ferry operator',w:'72 hrs'},
+  a6:{t:'ATV ride in Krabi — Songthaew Shared Transfer',c:5600,s:'Local DMC',w:'48 hrs'},
+  a7:{t:'Hong Island Sunset Tour by Longtail Boat (Shared, incl. National Park Fee)',c:9800,s:'Shared-seat operator',w:'72 hrs'},
+  a8:{t:'Krabi hotel to airport transfer (Private)',c:3200,s:'Local DMC',w:'24 hrs'},
+  a9:{t:'Bangkok airport to hotel transfer (Private)',c:2800,s:'Local DMC',w:'24 hrs'},
+  a10:{t:'Princess Chao Phraya Dinner Cruise (Indian) — SIC Transfers',c:8900,s:'Cruise operator',w:'72 hrs'},
+  a11:{t:'Grand Palace & Wat Pho Half-Day Private Tour',c:12400,s:'Local DMC',w:'48 hrs'},
+  a12:{t:'Mahanakhon Skywalk Floor (Sunset Time)',c:6312,s:'Attraction ticket',w:'24 hrs'},
+  a13:{t:'Bangkok hotel to airport transfer (Private)',c:2800,s:'Local DMC',w:'24 hrs'}},
+ presets:[
+  {k:'Drop Krabi, move those nights to Bangkok',m:'krabi'},
+  {k:'Swap day 2 and day 3 around',m:'swap'},
+  {k:'Upgrade the Bangkok hotel to 5 star',m:'upgrade'},
+  {k:'Shorten to 6 nights, cut the last Bangkok day',m:'short'},
+  {k:'Replace Tiger Kingdom, no captive animals',m:'tiger'}]},
+bali:{
+ label:'Bali · 8D/7N', ref:'Quote 26 Nov 2026', gstRate:3818/88524,
+ hotels:[
+  {id:'h1',city:'Seminyak',name:'Viva Dash Hotel Seminyak',nights:4,in:'2026-12-10',rate:5100},
+  {id:'h2',city:'Ubud',name:'Taluh Bebek Ubud Private Villas',nights:3,in:'2026-12-14',rate:7628}],
+ days:[
+  {stay:'Seminyak',date:'2026-12-10',items:['b1','b2']},
+  {stay:'Seminyak',date:'2026-12-11',items:['b3']},
+  {stay:'Seminyak',date:'2026-12-12',items:['b4']},
+  {stay:'Seminyak',date:'2026-12-13',items:['b5']},
+  {stay:'Ubud',date:'2026-12-14',items:['b6']},
+  {stay:'Ubud',date:'2026-12-15',items:['b7']},
+  {stay:'Ubud',date:'2026-12-16',items:['b8']},
+  {stay:'Departure',date:'2026-12-17',items:['b9']}],
+ items:{
+  b1:{t:'Transfer from Bali Airport to Bali Hotel | Private Transfer',c:1800,s:'Local DMC',w:'24 hrs'},
+  b2:{t:'Leisure at Seminyak | Self Exploration',c:0,s:'—',w:'—'},
+  b3:{t:'Uluwatu Cliff Temple and Kecak Dance Tour',c:6400,s:'Local DMC',w:'48 hrs'},
+  b4:{t:'West Nusa Penida Tour (Kelingking Beach, Angel’s Billabong, Broken Beach, Crystal Bay)',c:12600,s:'Shared-seat operator',w:'72 hrs'},
+  b5:{t:'Tanah Lot Sunset Tour',c:5200,s:'Local DMC',w:'48 hrs'},
+  b6:{t:'Full Day Tour: My Swing Bali, ATV Tandem Ride (70 min) and Tegenungan Waterfall',c:9800,s:'Local DMC',w:'48 hrs'},
+  b7:{t:'Tirtha Ganga on Private basis',c:4100,s:'Local DMC',w:'48 hrs'},
+  b8:{t:'Kintamani volcano and lake batur view with Transfer',c:3540,s:'Local DMC',w:'48 hrs'},
+  b9:{t:'Transfer from Bali Hotel to Bali Airport | Private Transfer',c:1800,s:'Local DMC',w:'24 hrs'}},
+ presets:[
+  {k:'Move the Ubud nights to Nusa Dua instead',m:'nusadua'},
+  {k:'Add one more night, make it 8 nights',m:'extend'},
+  {k:'Drop Nusa Penida, that day is too long',m:'penida'}]}};
+
+const RULES={
+ krabi(x){
+  x.hotels=x.hotels.filter(h=>h.id!=='h2');
+  const b=x.hotels.find(h=>h.id==='h3'); b.in='2026-11-26'; b.nights=4;
+  x.items.n1={t:'Phuket hotel to Phuket airport transfer (Private)',c:2400,s:'Local DMC',w:'24 hrs'};
+  x.items.n2={t:'Leisure at Bangkok | Self Exploration',c:0,s:'—',w:'—'};
+  x.days=[
+   {stay:'Phuket',date:'2026-11-23',items:['a1','a2']},
+   {stay:'Phuket',date:'2026-11-24',items:['a3']},
+   {stay:'Phuket',date:'2026-11-25',items:['a4']},
+   {stay:'Bangkok',date:'2026-11-26',items:['n1','a9']},
+   {stay:'Bangkok',date:'2026-11-27',items:['a10']},
+   {stay:'Bangkok',date:'2026-11-28',items:['a11','a12']},
+   {stay:'Bangkok',date:'2026-11-29',items:['n2']},
+   {stay:'Departure',date:'2026-11-30',items:['a13']}];
+  x.flag='Phuket–Bangkok sector is not a package component: both quotes are land-only, with no flight line in the price breakdown. Flag it to the customer rather than absorbing it.';
+  return x},
+ swap(x){x.days[1].items=['a4'];x.days[2].items=['a3'];return x},
+ upgrade(x){const b=x.hotels.find(h=>h.id==='h3');b.name='Sindhorn Midtown Hotel Bangkok';b.rate=18400;return x},
+ short(x){const b=x.hotels.find(h=>h.id==='h3');b.nights=1;
+  x.days=x.days.slice(0,7);x.days[6]={stay:'Departure',date:'2026-11-29',items:['a13']};return x},
+ tiger(x){x.items.a3={t:'Phuket City Tour (Chalong Temple, Karon View Point, Cashew Nut Factory) + Phuket Old Town with Elephant Jungle Sanctuary (no riding)',c:13200,s:'Local DMC',w:'48 hrs'};return x},
+ nusadua(x){const h=x.hotels.find(h=>h.id==='h2');
+  h.city='Nusa Dua';h.name='Courtyard by Marriott Bali Nusa Dua Resort';h.rate=7100;
+  x.days[4].stay='Nusa Dua';x.days[5].stay='Nusa Dua';x.days[6].stay='Nusa Dua';
+  ['b6','b7','b8'].forEach(k=>{x.items[k]={...x.items[k],c:x.items[k].c+1400}});
+  x.flag='All three Ubud-side tours keep running, but the pickup point moves about 90 minutes south, so each needs re-confirming with the DMC and carries a longer transfer leg.';
+  return x},
+ extend(x){const h=x.hotels.find(h=>h.id==='h2');h.nights=4;
+  x.items.n3={t:'Leisure at Ubud | Self Exploration',c:0,s:'—',w:'—'};
+  x.days[7]={stay:'Ubud',date:'2026-12-17',items:['n3']};
+  x.days.push({stay:'Departure',date:'2026-12-18',items:['b9']});return x},
+ penida(x){x.items.n4={t:'Seminyak Beach Club day pass + couple’s spa',c:7400,s:'Local DMC',w:'48 hrs'};
+  x.days[2].items=['n4'];return x}};
+
+const SCRIPT=[
+ {w:'Consultant',t:'Good afternoon! Main 30 Sundays se bol raha hoon — aapko Thailand ka itinerary bheja tha, kaisa laga?'},
+ {w:'Customer',t:'Haan dekha. Achha hai, par Krabi thoda extra lag raha hai. Hum log Bangkok mein zyada time spend karna chahte hain, shopping vagairah.',r:'krabi',conf:0.91,s:'Drop Krabi, move those nights to Bangkok'},
+ {w:'Consultant',t:'Bilkul sir, main abhi update kar deta hoon. Aur kuch?'},
+ {w:'Customer',t:'Haan woh Tiger Kingdom wala part — animals ko cage mein dekhna theek nahi lagta humein.',r:'tiger',conf:0.88,s:'Replace Tiger Kingdom with a no-riding sanctuary'},
+ {w:'Customer',t:'Aur hotel ke baare mein... dekhte hain, soch ke batata hoon.',conf:0.31,s:'Hotel change — intent unclear'},
+ {w:'Consultant',t:'Theek hai sir. Revised quote aur updated pricing 10 minute mein bhej deta hoon.'}];
+
+function diff(A,B){
+  const rows=[],dateOf=x=>{const m={};x.days.forEach(d=>d.items.forEach(i=>m[i]=d.date));return m};
+  const dA=dateOf(A),dB=dateOf(B);
+  for(const id of new Set([...Object.keys(A.items),...Object.keys(B.items)])){
+    const inA=dA[id]!==undefined,inB=dB[id]!==undefined,a=A.items[id],b=B.items[id];
+    if(inA&&!inB)rows.push({n:a.t,act:'cancel',was:fd(dA[id]),now:'—',s:a.s,w:a.w,d:-a.c});
+    else if(!inA&&inB)rows.push({n:b.t,act:'new',was:'—',now:fd(dB[id]),s:b.s,w:b.w,d:b.c});
+    else if(inA&&inB){
+      if(a.t!==b.t)rows.push({n:b.t,act:'reprice',was:a.t.slice(0,44)+'…',now:fd(dB[id]),s:b.s,w:b.w,d:b.c-a.c});
+      else if(dA[id]!==dB[id])rows.push({n:b.t,act:'reissue',was:fd(dA[id]),now:fd(dB[id]),s:b.s,w:b.w,d:b.c-a.c});
+      else if(a.c!==b.c)rows.push({n:b.t,act:'reprice',was:inr(a.c),now:inr(b.c),s:b.s,w:b.w,d:b.c-a.c});}}
+  const hA=Object.fromEntries(A.hotels.map(h=>[h.id,h])),hB=Object.fromEntries(B.hotels.map(h=>[h.id,h]));
+  for(const id of new Set([...Object.keys(hA),...Object.keys(hB)])){
+    const a=hA[id],b=hB[id];
+    if(a&&!b)rows.push({n:a.name+' · '+a.city,act:'cancel',was:a.nights+'N from '+fd(a.in),now:'—',s:'Hotel',w:'48 hrs',d:-a.rate*a.nights});
+    else if(!a&&b)rows.push({n:b.name+' · '+b.city,act:'new',was:'—',now:b.nights+'N from '+fd(b.in),s:'Hotel',w:'48 hrs',d:b.rate*b.nights});
+    else{const was=a.rate*a.nights,now=b.rate*b.nights;
+      if(a.name!==b.name)rows.push({n:b.name+' · '+b.city,act:'reprice',was:a.name,now:b.nights+'N from '+fd(b.in),s:'Hotel',w:'48 hrs',d:now-was});
+      else if(a.nights!==b.nights||a.in!==b.in)rows.push({n:b.name+' · '+b.city,act:'reissue',was:a.nights+'N from '+fd(a.in),now:b.nights+'N from '+fd(b.in),s:'Hotel',w:'48 hrs',d:now-was});
+      else if(was!==now)rows.push({n:b.name+' · '+b.city,act:'reprice',was:inr(was),now:inr(now),s:'Hotel',w:'48 hrs',d:now-was});}}
+  const o={cancel:0,reissue:1,reprice:2,new:3};
+  return rows.sort((p,q)=>o[p.act]-o[q.act]||q.d-p.d);}
+
+const totals=x=>{const h=x.hotels.reduce((s,v)=>s+v.rate*v.nights,0);
+  const seen=new Set();x.days.forEach(d=>d.items.forEach(i=>seen.add(i)));
+  const a=[...seen].reduce((s,i)=>s+x.items[i].c,0),g=(h+a)*x.gstRate,t=h+a+g;
+  return{h,a,g,t,tcs:t*1.02}};
+
+let key='thailand',mode='console',applied=[],label='',before=null,after=null,log=[];
+const DEST={thailand:'Thailand',bali:'Bali'};
+const addDays=(s,n)=>{const p=s.split('-').map(Number);
+  return new Date(Date.UTC(p[0],p[1]-1,p[2]+n)).toISOString().slice(0,10)};
+const $=s=>document.querySelector(s);
+
+function compute(){before=clone(DATA[key]);after=applied.reduce((x,r)=>RULES[r](x),clone(DATA[key]))}
+
+function tabs(){
+  $('#tabs').innerHTML=Object.entries(DATA).map(([k,v])=>
+    `<button class="tab" data-k="${k}" aria-pressed="${k===key}">${v.label} · ${v.ref}</button>`).join('');
+  $('#presets').innerHTML=DATA[key].presets.map(p=>`<button class="chip" data-m="${p.m}">${esc(p.k)}</button>`).join('');}
+
+function dayList(el,x,other){
+  const o=new Set();other.days.forEach(d=>d.items.forEach(i=>o.add(d.date+'|'+i)));
+  el.innerHTML=x.days.map((d,n)=>{
+    const ch=d.items.some(i=>!o.has(d.date+'|'+i));
+    return `<div class="day${ch?' ch':''}"><div class="dn">Day ${n+1}<span>${fd(d.date)}</span></div>
+      <div><div class="stay">${esc(d.stay)}</div><ul class="it">${d.items.map(i=>
+        `<li${o.has(d.date+'|'+i)?'':' class="fresh"'}>${esc(x.items[i].t)}</li>`).join('')}</ul></div></div>`}).join('')}
+
+function render(){
+  const L=diff(before,after),tB=totals(before),tA=totals(after),c=n=>L.filter(r=>r.act===n).length;
+  const total=Object.keys(before.items).length+before.hotels.length;
+  $('#stats').innerHTML=[
+    ['Components touched',L.length,(total-c('cancel')-c('reissue')-c('reprice'))+' untouched'],
+    ['To cancel',c('cancel'),'supplier window applies'],
+    ['To re-issue',c('reissue'),'same product, new date'],
+    ['Price change',(Math.round(tA.t-tB.t)===0?'—':(tA.t-tB.t>0?'+':'−')+inr(Math.abs(tA.t-tB.t))),inr(tB.t)+' → '+inr(tA.t)],
+    ['Consultant time',applied.length?'5 min':'—',applied.length?'55 min if rebuilt by hand':'no change applied yet']
+  ].map(a=>`<div class="stat"><div class="k">${a[0]}</div><div class="v num">${a[1]}</div><div class="n num">${a[2]}</div></div>`).join('');
+  $('#hA').textContent='Current quote — '+DATA[key].ref;
+  $('#hB').textContent='Revised — '+(label||'no change applied');
+  dayList($('#before'),before,after);dayList($('#after'),after,before);
+  $('#ledger').innerHTML=L.length?L.map(r=>`<tr><td>${esc(r.n)}</td>
+    <td><span class="tag t-${r.act}">${{cancel:'Cancel',reissue:'Re-issue',new:'New booking',reprice:'Re-price'}[r.act]}</span></td>
+    <td>${esc(r.was)}</td><td>${esc(r.now)}</td><td>${r.s}</td><td>${r.w}</td>
+    <td class="r num ${r.d>0?'up':r.d<0?'down':''}">${r.d===0?'—':(r.d>0?'+':'−')+inr(Math.abs(r.d))}</td></tr>`).join('')
+    :'<tr><td colspan="7">Nothing downstream changes.</td></tr>';
+  $('#lednote').innerHTML=after.flag?'<b>Watch out.</b> '+after.flag
+    :'Cancel windows are the supplier’s, not the customer’s. Anything inside its window needs a call, not a form.';
+  const rows=[['Hotels',tB.h,tA.h],['Activities & transfers',tB.a,tA.a],['GST',tB.g,tA.g],['Quote total',tB.t,tA.t],['With 2% TCS',tB.tcs,tA.tcs]];
+  $('#price').innerHTML='<div class="h"></div><div class="h" style="text-align:right">Current</div><div class="h" style="text-align:right">Revised</div><div class="h" style="text-align:right">Change</div>'+
+    rows.map((r,i)=>{const t=i>=3?' tot':'',d=r[2]-r[1];
+      return `<div class="${t}">${r[0]}</div><div class="num${t}" style="text-align:right">${inr(r[1])}</div>
+      <div class="num${t}" style="text-align:right">${inr(r[2])}</div>
+      <div class="num${t} ${d>0?'up':d<0?'down':''}" style="text-align:right">${Math.round(d)===0?'—':(d>0?'+':'−')+inr(Math.abs(d))}</div>`}).join('');
+  renderLog();lever();}
+
+function renderLog(){
+  let prev=totals(clone(DATA[key])),out='';
+  log.forEach((e,i)=>{
+    const st=applied.slice(0,i+1).reduce((x,r)=>RULES[r](x),clone(DATA[key]));
+    const t=totals(st),d=t.t-prev.t;prev=t;
+    out+=`<li><span class="i">${i+1}</span><span>${esc(e.t)}<br><span class="src">${esc(e.src)}</span></span>`+
+      `<span class="amt ${d>0?'up':d<0?'down':''}">${Math.round(d)===0?'\u2014':(d>0?'+':'\u2212')+inr(Math.abs(d))}</span></li>`});
+  $('#log').innerHTML=out||'<li><span class="src">No change applied yet.</span></li>';}
+
+function quoteDoc(){
+  const t=totals(after),t0=totals(before),d=after.days,
+    nights=d.length-1,dates=fd(d[0].date)+' \u2013 '+fd(d[d.length-1].date),
+    today=new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+  let prev=totals(clone(DATA[key])),rows='';
+  log.forEach((e,i)=>{const st=applied.slice(0,i+1).reduce((x,r)=>RULES[r](x),clone(DATA[key])),
+    tt=totals(st),dd=tt.t-prev.t;prev=tt;
+    rows+=`<tr><td>${i+1}</td><td>${esc(e.t)}</td><td>${esc(e.src)}</td>`+
+      `<td class="r num ${dd>0?'up':dd<0?'down':''}">${Math.round(dd)===0?'\u2014':(dd>0?'+':'\u2212')+inr(Math.abs(dd))}</td></tr>`});
+  if(!rows)rows='<tr><td colspan="4">No changes applied.</td></tr>';
+  const price=[['Hotels',t.h],['Activities',t.a],['GST',t.g]].map(r=>
+    `<tr><td>${r[0]}</td><td class="r num">${inr(r[1])}</td></tr>`).join('')+
+    `<tr><td><b>Total</b></td><td class="r num"><b>${inr(t.t)}</b></td></tr>`;
+  return `<div class="doc">
+    <div class="brand"><span class="dot"></span>30 SUNDAYS</div>
+    <h2>Revised Quote</h2>
+    <p class="docmeta">Customer 7224****94 \u00B7 Revision R${log.length} \u00B7 issued ${today}
+      \u00B7 supersedes ${DATA[key].ref}</p>
+
+    <h3>Traveller details</h3>
+    <div class="tblwrap"><table>
+      <tr><td class="lab">Customer</td><td>Couple</td></tr>
+      <tr><td class="lab">Travel dates</td><td>${dates}, 2026</td></tr>
+      <tr><td class="lab">Duration of stay</td><td>${d.length} Days / ${nights} Nights</td></tr>
+      <tr><td class="lab">Destination</td><td>${DEST[key]}</td></tr>
+      <tr><td class="lab">Number of travellers</td><td>2 Adults</td></tr>
+    </table></div>
+
+    <h3>Price quote</h3>
+    <div class="tblwrap"><table>${price}</table></div>
+    <p class="note">Government rules impose flat 2% TCS on overseas tour spends per financial year.
+      Your total including TCS is <b class="num">${inr(t.tcs)}</b>.
+      Previous quote was ${inr(t0.t)}; this revision is
+      ${Math.round(t.t-t0.t)===0?'unchanged':(t.t>t0.t?'higher by ':'lower by ')+inr(Math.abs(t.t-t0.t))}.</p>
+
+    <h3>What changed from the previous quote</h3>
+    <div class="tblwrap"><table><thead><tr><th>#</th><th>Change</th><th>Source</th><th class="r">Cost impact</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+
+    <h3>Your itinerary at a glance</h3>
+    <div class="tblwrap"><table><thead><tr><th>Day</th><th>Stay</th><th>Activity</th></tr></thead><tbody>
+      ${d.map((x,n)=>`<tr><td class="num">${n+1}</td><td>${esc(x.stay)}</td>
+        <td>${x.items.map(i=>esc(after.items[i].t)).join('<br>')}</td></tr>`).join('')}
+    </tbody></table></div>
+
+    <h3>Accommodation</h3>
+    <div class="tblwrap"><table><thead><tr><th>Location</th><th>Hotel</th><th>Nights</th><th>Dates</th></tr></thead><tbody>
+      ${after.hotels.map(x=>`<tr><td>${esc(x.city)}</td><td>${esc(x.name)}</td>
+        <td class="num">${x.nights}N</td><td>${fd(x.in)} \u2013 ${fd(addDays(x.in,x.nights))}</td></tr>`).join('')}
+    </tbody></table></div>
+
+    <div class="disc"><b>Full transparency disclosure</b>
+      <ul><li>We book strictly as per the final itinerary, please ensure all inclusions are captured.</li>
+      <li>Visa and insurance are not included unless mentioned and will be charged additionally.</li>
+      <li>Component pricing is allocated from the quote's published Hotels and Activities totals.</li></ul></div>
+  </div>
+  <div class="row" style="justify-content:center;margin-top:18px">
+    <button class="go ghostbtn" id="back">Back to working view</button></div>`;}
+
+function showQuote(on){
+  $('#working').hidden=on;document.querySelector('#m-console').hidden=on||mode!=='console';
+  document.querySelector('#m-call').hidden=on||mode!=='call';
+  document.querySelector('.modebar').hidden=on;
+  const q=$('#quotedoc');q.hidden=!on;q.innerHTML=on?quoteDoc():'';
+  if(on){stop();q.scrollIntoView({block:'start',behavior:'smooth'});
+    $('#back').addEventListener('click',()=>showQuote(false))}}
+
+function lever(){
+  const cov=+$('#cov').value/100;$('#covv').textContent=Math.round(cov*100)+'%';
+  const hB=CYCLES*MANUAL/60,hA=cov*CYCLES*REVIEW/60+(1-cov)*CYCLES*MANUAL/60,sv=hB-hA,hd=sv/PRODUCTIVE;
+  $('#lev').innerHTML=[
+    ['Hours released',Math.round(sv).toLocaleString('en-IN'),'of 13,750 a month'],
+    ['Headcount released',hd.toFixed(0),'of 179 modelled'],
+    ['Customisation becomes',(127-hd).toFixed(0),'was 127 people'],
+    ['Total team becomes',(179-hd).toFixed(0),'was 179 people']
+  ].map(a=>`<div class="stat"><div class="k">${a[0]}</div><div class="v num">${a[1]}</div><div class="n num">${a[2]}</div></div>`).join('')}
+
+function parse(t,k){const s=t.toLowerCase();
+  const map={thailand:[
+      [/krabi|\u0915\u094D\u0930\u093E\u092C\u0940/,'krabi'],
+      [/swap|switch|flip|reorder|day ?2|day ?3|badal|\u092C\u0926\u0932/,'swap'],
+      [/upgrade|5 ?star|five star|better hotel|achha hotel|\u0905\u092A\u0917\u094D\u0930\u0947\u0921/,'upgrade'],
+      [/shorten|6 night|six night|cut.*day|kam kar|chhota|\u0915\u092E |\u091B\u094B\u091F/,'short'],
+      [/tiger|animal|elephant|janwar|\u091F\u093E\u0907\u0917\u0930|\u091C\u093E\u0928\u0935\u0930|\u0939\u093E\u0925\u0940/,'tiger']],
+    bali:[
+      [/nusa ?dua/,'nusadua'],
+      [/add.*night|8 night|eight night|one more|extend|ek aur|\u090F\u0915 \u0914\u0930/,'extend'],
+      [/penida|too long|lamba|\u0932\u0902\u092C\u093E/,'penida']]};
+  for(const p of map[k])if(p[0].test(s))return p[1];return null}
+
+function setMode(m){mode=m;
+  document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
+  $('#m-console').hidden=m!=='console';$('#m-call').hidden=m!=='call';
+  stop();
+  if(m==='console'){key='thailand';tabs();const p=DATA.thailand.presets[0];$('#req').value=p.k;applied=[p.m];label=p.k;log=[{t:p.k,src:'Revision console'}]}
+  else{key='thailand';applied=[];label='';log=[];resetCall()}
+  compute();render();}
+
+/* live call */
+let idx=0,timer=null,tick=null,secs=0,pending=null,dict=null,listening=false;
+const LABEL={krabi:'Drop Krabi, move those nights to Bangkok',swap:'Swap day 2 and day 3 around',
+ upgrade:'Upgrade the Bangkok hotel to 5 star',short:'Shorten to 6 nights',
+ tiger:'Replace Tiger Kingdom with a no-riding sanctuary',nusadua:'Move the Ubud nights to Nusa Dua',
+ extend:'Add one more night',penida:'Drop Nusa Penida'};
+const pad=n=>String(n).padStart(2,'0');
+function clockOn(on){clearInterval(tick);if(on)tick=setInterval(()=>{secs++;$('#clock').textContent=pad(secs/60|0)+':'+pad(secs%60)},1000)}
+function stop(){clearTimeout(timer);clockOn(false);$('#dot').classList.remove('on')}
+function resetCall(){stop();idx=0;secs=0;pending=null;$('#clock').textContent='00:00';
+  $('#tr').innerHTML='<p class="note" style="margin:0">Press <b>Speak to the engine</b> and say a change out loud \u2014 "drop Krabi, zyada time Bangkok mein" \u2014 or press <b>Play demo call</b> for a scripted Hinglish call. Either way the assistant proposes a structured change and you accept it with Tab.</p>';
+  $('#callstate').textContent='Ready';$('#play').textContent='Play demo call'}
+function play(){if(idx>=SCRIPT.length){resetCall();return}
+  $('#dot').classList.add('on');$('#callstate').textContent='On call';$('#play').textContent='Pause';clockOn(true);step()}
+function step(){
+  if(idx>=SCRIPT.length){stop();$('#callstate').textContent='Call ended';$('#play').textContent='Replay';return}
+  const l=SCRIPT[idx++],d=document.createElement('div');
+  d.className='ln'+(l.w==='Customer'?' cust':'');
+  d.innerHTML=`<div class="who">${l.w}</div><div class="txt">${esc(l.t)}</div>`;
+  $('#tr').appendChild(d);d.scrollIntoView({block:'nearest'});
+  if(l.conf!==undefined){timer=setTimeout(()=>propose(d,l),900);return}
+  timer=setTimeout(step,2600);}
+function propose(d,l){
+  if(l.conf!==null&&l.conf<THRESH){
+    const n=document.createElement('div');n.className='resolved skip';
+    n.innerHTML=`<b>No change proposed.</b> Confidence ${l.conf.toFixed(2)}, below the ${THRESH.toFixed(2)} threshold — "${esc(l.s)}". A wrong auto-fill on a live call costs more than staying quiet.`;
+    d.appendChild(n);n.scrollIntoView({block:'nearest'});timer=setTimeout(step,2600);return}
+  pending={d,l};clearTimeout(timer);$('#callstate').textContent='Suggestion waiting';
+  const s=document.createElement('div');s.className='sug';s.id='sug';
+  s.innerHTML=`<div class="lbl">Suggested change</div><div class="gh">${esc(l.s)}</div>
+   <div class="keys"><span class="conf">${l.conf===null?'keyword match':'confidence '+l.conf.toFixed(2)}</span>
+   <kbd>Tab</kbd> accept <kbd>Esc</kbd> dismiss
+   <button class="go" style="padding:5px 13px" data-act="ok">Accept</button>
+   <button class="go ghostbtn" style="padding:5px 13px" data-act="no">Dismiss</button></div>`;
+  d.appendChild(s);s.scrollIntoView({block:'nearest'});}
+function resolve(ok){
+  if(!pending)return;const{d,l}=pending;pending=null;
+  const s=document.getElementById('sug');if(s)s.remove();
+  const n=document.createElement('div');n.className='resolved'+(ok?'':' skip');
+  if(ok){applied.push(l.r);label=applied.length+(applied.length>1?' changes':' change')+' accepted on call';
+    log.push({t:l.s,src:l.live?'Spoken live at '+$('#clock').textContent:
+      'Accepted on call at '+$('#clock').textContent+', confidence '+l.conf.toFixed(2)});
+    n.innerHTML=`<b>Accepted.</b> ${esc(l.s)} — applied to the quote, ledger updated below.`;compute();render()}
+  else n.innerHTML=`<b>Dismissed.</b> Consultant handles this one by hand.`;
+  d.appendChild(n);n.scrollIntoView({block:'nearest'});
+  $('#callstate').textContent=listening?'Listening':'On call';
+  if(!l.live)timer=setTimeout(step,1400);}
+
+/* live dictation */
+function heard(text){
+  const p=document.getElementById('partial');if(p)p.remove();
+  if(!text.trim())return;
+  const d=document.createElement('div');d.className='ln cust live';
+  d.innerHTML=`<div class="who">You (live)</div><div class="txt">${esc(text)}</div>`;
+  $('#tr').appendChild(d);d.scrollIntoView({block:'nearest'});
+  const m=parse(text,key);
+  if(m)propose(d,{r:m,conf:null,s:LABEL[m],live:true});
+  else{const n=document.createElement('div');n.className='resolved skip';
+    n.innerHTML='<b>No change detected.</b> Nothing in that matched a revision the prototype knows. Keyword matching only here \u2014 a production build sends the transcript to a model.';
+    d.appendChild(n);n.scrollIntoView({block:'nearest'})}}
+function partial(text){
+  let p=document.getElementById('partial');
+  if(!p){p=document.createElement('div');p.id='partial';p.className='ln cust partial';
+    p.innerHTML='<div class="who">You (live)</div><div class="txt"></div>';$('#tr').appendChild(p)}
+  p.querySelector('.txt').textContent=text;p.scrollIntoView({block:'nearest'})}
+function micErr(e){
+  const c=(e&&e.code)||'';
+  $('#micnote').hidden=false;
+  $('#micnote').textContent=c==='not_granted'
+    ?'Microphone access was declined, so live speech is off. The demo call still runs.'
+    :'Could not start listening. The demo call still runs.';}
+(async()=>{try{dict=window.claude&&window.claude.use?await window.claude.use('dictation'):null}catch(e){dict=null}
+  if(!dict)return;
+  $('#mic').hidden=false;$('#micnote').hidden=true;
+  dict.onPartial(({text})=>partial(text));
+  dict.onFinal(({text})=>heard(text));
+  dict.onState(({state})=>{listening=state==='listening';
+    $('#mic').textContent=listening?'Stop listening':'Speak to the engine';
+    $('#dot').classList.toggle('on',listening);
+    $('#callstate').textContent=listening?'Listening':'Ready';
+    clockOn(listening);
+    if(!listening){const p=document.getElementById('partial');if(p)p.remove()}});})();
+
+document.addEventListener('keydown',e=>{
+  if(!pending)return;
+  if(e.key==='Tab'){e.preventDefault();resolve(true)}
+  else if(e.key==='Escape'){e.preventDefault();resolve(false)}});
+$('#tr').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)resolve(b.dataset.act==='ok')});
+$('#mic').addEventListener('click',()=>{
+  if(!dict||pending)return;
+  if(listening){dict.stop().catch(()=>{});return}
+  clearTimeout(timer);$('#play').textContent='Play demo call';
+  if($('#tr').querySelector('.note'))$('#tr').innerHTML='';
+  try{dict.start().catch(micErr)}catch(e){micErr(e)}});
+$('#play').addEventListener('click',()=>{
+  if(pending)return;
+  if($('#play').textContent==='Pause'){stop();$('#callstate').textContent='Paused';$('#play').textContent='Resume'}
+  else play()});
+$('#reset').addEventListener('click',()=>{if(listening)dict.stop().catch(()=>{});applied=[];label='';log=[];showQuote(false);compute();render();resetCall()});
+document.querySelector('.modebar').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(b){showQuote(false);setMode(b.dataset.mode)}});
+$('#final').addEventListener('click',()=>showQuote(true));
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;
+  key=b.dataset.k;tabs();const p=DATA[key].presets[0];$('#req').value=p.k;applied=[p.m];label=p.k;log=[{t:p.k,src:'Revision console'}];compute();render()});
+$('#presets').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;
+  $('#req').value=b.textContent;applied=[b.dataset.m];label=b.textContent;log=[{t:b.textContent,src:'Revision console'}];$('#warn').hidden=true;compute();render()});
+$('#go').addEventListener('click',()=>{const t=$('#req').value.trim(),m=parse(t,key);
+  if(m){applied=[m];label=t;log=[{t:t,src:'Typed by consultant'}];$('#warn').hidden=true;compute();render()}
+  else{$('#warn').textContent='Could not read that change. This prototype parses the revision patterns below; a production build would read it as free text.';$('#warn').hidden=false}});
+$('#req').addEventListener('keydown',e=>{if(e.key==='Enter')$('#go').click()});
+$('#cov').addEventListener('input',lever);
+setMode('console');
+</script>
+</body>
+</html>
